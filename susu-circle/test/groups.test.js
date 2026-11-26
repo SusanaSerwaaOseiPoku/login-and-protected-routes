@@ -104,3 +104,55 @@ test("records a contribution and rejects future or mismatched amounts", () => {
     /future/,
   );
 });
+
+test("supports MongoDB _id identifiers on groups, members, and contributions", () => {
+  const mongoGroups = [
+    {
+      _id: "6745a1b2c3d4e5f60718293a",
+      name: "Atlas Circle",
+      contributionAmount: 40,
+      frequency: "weekly",
+      startDate: "2026-11-01",
+      currentRound: 1,
+      members: [
+        { _id: "6745a1b2c3d4e5f60718293b", name: "Ama", paid: false },
+      ],
+      contributions: [],
+    },
+  ];
+
+  const withMember = addMember(
+    mongoGroups,
+    "6745a1b2c3d4e5f60718293a",
+    "Esi",
+    "6745a1b2c3d4e5f60718293c",
+  );
+  assert.equal(withMember[0].members.length, 2);
+
+  const paid = togglePaid(
+    withMember,
+    "6745a1b2c3d4e5f60718293a",
+    "6745a1b2c3d4e5f60718293b",
+  );
+  assert.equal(paid[0].members[0].paid, true);
+
+  const recorded = recordContribution(
+    paid,
+    "6745a1b2c3d4e5f60718293a",
+    {
+      memberId: "6745a1b2c3d4e5f60718293c",
+      amount: 40,
+      date: "2026-11-15",
+    },
+    "6745a1b2c3d4e5f60718293d",
+  );
+  assert.equal(recorded[0].contributions.length, 1);
+  assert.equal(recorded[0].contributions[0]._id, "6745a1b2c3d4e5f60718293d");
+
+  const removed = removeMember(
+    recorded,
+    "6745a1b2c3d4e5f60718293a",
+    "6745a1b2c3d4e5f60718293c",
+  );
+  assert.equal(removed[0].members.length, 1);
+});

@@ -6,6 +6,7 @@ import Header from "./components/Header.jsx";
 import LoginPage from "./components/LoginPage.jsx";
 import { useAuth } from "./hooks/useAuth.js";
 import { useGroups } from "./hooks/useGroups.js";
+import { getEntityId } from "./state/groupOperations.js";
 import "./App.css";
 
 export default function App() {
@@ -29,8 +30,8 @@ export default function App() {
   }, [authLoading, isAuthenticated]);
 
   useEffect(() => {
-    if (!groups.some((group) => group.id === selectedId)) {
-      setSelectedId(groups[0]?.id ?? null);
+    if (!groups.some((group) => getEntityId(group) === selectedId)) {
+      setSelectedId(groups[0] ? getEntityId(groups[0]) : null);
     }
   }, [groups, selectedId]);
 

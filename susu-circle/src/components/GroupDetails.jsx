@@ -2,6 +2,7 @@ import { useState } from "react";
 import { getApiErrorMessage } from "../api.js";
 import { useAuth } from "../hooks/useAuth.js";
 import { useGroups } from "../hooks/useGroups.js";
+import { getEntityId } from "../state/groupOperations.js";
 
 function todayDateOnly() {
   return new Date().toISOString().slice(0, 10);
@@ -9,8 +10,10 @@ function todayDateOnly() {
 
 function MemberRow({ groupId, memberId }) {
   const { groups, togglePaid, removeMember, saving, ready } = useGroups();
-  const group = groups.find((entry) => entry.id === groupId);
-  const member = group?.members.find((entry) => entry.id === memberId);
+  const group = groups.find((entry) => getEntityId(entry) === groupId);
+  const member = group?.members.find(
+    (entry) => getEntityId(entry) === memberId,
+  );
   const [error, setError] = useState("");
   if (!group || !member) return null;
 
@@ -36,9 +39,7 @@ function MemberRow({ groupId, memberId }) {
           className="button-secondary"
           type="button"
           disabled={!ready || saving}
-          onClick={() =>
-            runAction(() => togglePaid(groupId, memberId))
-          }
+          onClick={() => runAction(() => togglePaid(groupId, memberId))}
         >
           Mark {member.paid ? "unpaid" : "paid"}
         </button>
@@ -46,14 +47,16 @@ function MemberRow({ groupId, memberId }) {
           className="text-button"
           type="button"
           disabled={!ready || saving}
-          onClick={() =>
-            runAction(() => removeMember(groupId, memberId))
-          }
+          onClick={() => runAction(() => removeMember(groupId, memberId))}
         >
           Remove
         </button>
       </div>
-      {error && <p className="field-error" role="alert">{error}</p>}
+      {error && (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      )}
     </li>
   );
 }
@@ -94,14 +97,18 @@ function AddMemberForm({ groupId }) {
       <button type="submit" disabled={!ready || saving}>
         Add member
       </button>
-      {error && <p className="field-error" role="alert">{error}</p>}
+      {error && (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      )}
     </form>
   );
 }
 
 function ContributionForm({ groupId }) {
   const { groups, recordContribution, saving, ready } = useGroups();
-  const group = groups.find((entry) => entry.id === groupId);
+  const group = groups.find((entry) => getEntityId(entry) === groupId);
   const [memberId, setMemberId] = useState("");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(todayDateOnly());
@@ -120,10 +127,10 @@ function ContributionForm({ groupId }) {
   }
 
   const selectedMemberId = eligibleMembers.some(
-    (member) => member.id === memberId,
+    (member) => getEntityId(member) === memberId,
   )
     ? memberId
-    : eligibleMembers[0].id;
+    : getEntityId(eligibleMembers[0]);
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -149,11 +156,14 @@ function ContributionForm({ groupId }) {
           value={selectedMemberId}
           onChange={(event) => setMemberId(event.target.value)}
         >
-          {eligibleMembers.map((member) => (
-            <option key={member.id} value={member.id}>
-              {member.name}
-            </option>
-          ))}
+          {eligibleMembers.map((member) => {
+            const id = getEntityId(member);
+            return (
+              <option key={id} value={id}>
+                {member.name}
+              </option>
+            );
+          })}
         </select>
       </label>
       <label>
@@ -177,7 +187,11 @@ function ContributionForm({ groupId }) {
           required
         />
       </label>
-      {error && <p className="field-error" role="alert">{error}</p>}
+      {error && (
+        <p className="field-error" role="alert">
+          {error}
+        </p>
+      )}
       <button type="submit" disabled={!ready || saving}>
         Record contribution
       </button>
@@ -187,7 +201,7 @@ function ContributionForm({ groupId }) {
 
 function GroupMembers({ groupId }) {
   const { groups } = useGroups();
-  const group = groups.find((entry) => entry.id === groupId);
+  const group = groups.find((entry) => getEntityId(entry) === groupId);
   if (!group) return null;
 
   return (
@@ -198,13 +212,16 @@ function GroupMembers({ groupId }) {
       </div>
       {group.members.length > 0 && (
         <ul className="member-list">
-          {group.members.map((member) => (
-            <MemberRow
-              key={member.id}
-              groupId={groupId}
-              memberId={member.id}
-            />
-          ))}
+          {group.members.map((member) => {
+            const memberId = getEntityId(member);
+            return (
+              <MemberRow
+                key={memberId}
+                groupId={groupId}
+                memberId={memberId}
+              />
+            );
+          })}
         </ul>
       )}
       <AddMemberForm groupId={groupId} />
@@ -214,7 +231,7 @@ function GroupMembers({ groupId }) {
 
 function GroupActivity({ groupId }) {
   const { groups } = useGroups();
-  const group = groups.find((entry) => entry.id === groupId);
+  const group = groups.find((entry) => getEntityId(entry) === groupId);
   if (!group) return null;
 
   const contributions = [...group.contributions].reverse();
@@ -226,7 +243,7 @@ function GroupActivity({ groupId }) {
       ) : (
         <ul className="activity-list">
           {contributions.slice(0, 8).map((contribution) => (
-            <li key={contribution.id}>
+            <li key={getEntityId(contribution)}>
               <span>
                 {contribution.memberName || "Member"} · round{" "}
                 {contribution.round} · {contribution.date}
@@ -249,11 +266,14 @@ export default function GroupDetails({ groupId }) {
   const [editFrequency, setEditFrequency] = useState("weekly");
   const [actionError, setActionError] = useState("");
 
-  const group = groups.find((entry) => entry.id === groupId);
+  const group = groups.find((entry) => getEntityId(entry) === groupId);
   if (!group) return null;
 
+  const currentUserId = getEntityId(user);
   const isOwner = Boolean(
-    isAuthenticated && user && String(group.ownerId) === String(user.id),
+    isAuthenticated &&
+      currentUserId &&
+      String(group.ownerId) === currentUserId,
   );
 
   function openEditForm() {

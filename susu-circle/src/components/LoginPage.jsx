@@ -135,10 +135,11 @@ export default function LoginPage({ onSuccess, onBrowsePublic }) {
         </form>
 
         <div className="demo-accounts">
-          <strong>Demo accounts (password: <code>password123</code>)</strong>
+          <strong>Saved in MongoDB</strong>
           <p className="muted">
-            <code>ama@susu.test</code> owns <em>Market Women Circle</em> ·{" "}
-            <code>kojo@susu.test</code> owns <em>School Friends</em>
+            First time here? Switch to <strong>Register</strong> to create your
+            account. Your users, circles, members, and contributions stay saved
+            across server restarts.
           </p>
         </div>
       </div>

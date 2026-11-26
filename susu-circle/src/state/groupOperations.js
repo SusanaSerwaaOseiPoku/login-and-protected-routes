@@ -2,6 +2,12 @@ function createId() {
   return globalThis.crypto.randomUUID();
 }
 
+export function getEntityId(entity) {
+  if (!entity || typeof entity !== "object") return "";
+  const value = entity._id ?? entity.id;
+  return value === undefined || value === null ? "" : String(value);
+}
+
 function isDateOnly(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     return false;
@@ -18,15 +24,17 @@ function todayDateOnly() {
 }
 
 function getGroup(groups, groupId) {
-  const group = groups.find((entry) => entry.id === groupId);
+  const target = String(groupId);
+  const group = groups.find((entry) => getEntityId(entry) === target);
   if (!group) throw new Error("Group not found.");
   return group;
 }
 
 function updateGroup(groups, groupId, update) {
-  getGroup(groups, groupId);
+  const target = String(groupId);
+  getGroup(groups, target);
   return groups.map((group) =>
-    group.id === groupId ? update(group) : group,
+    getEntityId(group) === target ? update(group) : group,
   );
 }
 
@@ -50,6 +58,7 @@ export function createGroup(groups, details, id = createId()) {
   return [
     ...groups,
     {
+      _id: id,
       id,
       name,
       contributionAmount,
@@ -71,7 +80,8 @@ export function addMember(groups, groupId, name, memberId = createId()) {
   return updateGroup(groups, groupId, (group) => {
     if (
       group.members.some(
-        (member) => member.name.toLocaleLowerCase() === cleanName.toLocaleLowerCase(),
+        (member) =>
+          member.name.toLocaleLowerCase() === cleanName.toLocaleLowerCase(),
       )
     ) {
       throw new Error("That member is already in this group.");
@@ -79,33 +89,40 @@ export function addMember(groups, groupId, name, memberId = createId()) {
 
     return {
       ...group,
-      members: [...group.members, { id: memberId, name: cleanName, paid: false }],
+      members: [
+        ...group.members,
+        { _id: memberId, id: memberId, name: cleanName, paid: false },
+      ],
     };
   });
 }
 
 export function removeMember(groups, groupId, memberId) {
+  const target = String(memberId);
   return updateGroup(groups, groupId, (group) => {
-    if (!group.members.some((member) => member.id === memberId)) {
+    if (!group.members.some((member) => getEntityId(member) === target)) {
       throw new Error("Member not found.");
     }
 
     return {
       ...group,
-      members: group.members.filter((member) => member.id !== memberId),
+      members: group.members.filter((member) => getEntityId(member) !== target),
     };
   });
 }
 
 export function togglePaid(groups, groupId, memberId) {
+  const target = String(memberId);
   return updateGroup(groups, groupId, (group) => {
-    const member = group.members.find((entry) => entry.id === memberId);
+    const member = group.members.find((entry) => getEntityId(entry) === target);
     if (!member) throw new Error("Member not found.");
 
     return {
       ...group,
       members: group.members.map((entry) =>
-        entry.id === memberId ? { ...entry, paid: !member.paid } : entry,
+        getEntityId(entry) === target
+          ? { ...entry, paid: !member.paid }
+          : entry,
       ),
     };
   });
@@ -119,7 +136,10 @@ export function recordContribution(
 ) {
   const group = getGroup(groups, groupId);
   const input = details && typeof details === "object" ? details : {};
-  const member = group.members.find((entry) => entry.id === input.memberId);
+  const targetMemberId = String(input.memberId ?? "");
+  const member = group.members.find(
+    (entry) => getEntityId(entry) === targetMemberId,
+  );
   if (!member) throw new Error("Choose a member of this group.");
 
   const amount = Number(input.amount);
@@ -127,7 +147,9 @@ export function recordContribution(
     throw new Error("Contribution amount must be a positive whole number.");
   }
   if (amount !== group.contributionAmount) {
-    throw new Error(`Contribution must match the agreed amount of ${group.contributionAmount}.`);
+    throw new Error(
+      `Contribution must match the agreed amount of ${group.contributionAmount}.`,
+    );
   }
   if (!isDateOnly(input.date)) {
     throw new Error("Choose a valid contribution date.");
@@ -138,7 +160,7 @@ export function recordContribution(
   if (
     group.contributions.some(
       (contribution) =>
-        contribution.memberId === input.memberId &&
+        String(contribution.memberId) === targetMemberId &&
         contribution.round === group.currentRound,
     )
   ) {
@@ -148,13 +170,14 @@ export function recordContribution(
   return updateGroup(groups, groupId, (currentGroup) => ({
     ...currentGroup,
     members: currentGroup.members.map((entry) =>
-      entry.id === input.memberId ? { ...entry, paid: true } : entry,
+      getEntityId(entry) === targetMemberId ? { ...entry, paid: true } : entry,
     ),
     contributions: [
       ...currentGroup.contributions,
       {
+        _id: contributionId,
         id: contributionId,
-        memberId: input.memberId,
+        memberId: targetMemberId,
         memberName: member.name,
         amount,
         date: input.date,

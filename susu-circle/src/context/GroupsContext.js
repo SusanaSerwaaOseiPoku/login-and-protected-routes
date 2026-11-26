@@ -7,11 +7,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { api } from "../api.js";
+import { api, getApiErrorMessage } from "../api.js";
 import { useFetch } from "../hooks/useFetch.js";
 import {
   addMember as addMemberToGroups,
   createGroup as createGroupInGroups,
+  getEntityId,
   recordContribution as recordGroupContribution,
   removeMember as removeMemberFromGroups,
   togglePaid as toggleMemberPaid,
@@ -19,28 +20,30 @@ import {
 
 export const GroupsContext = createContext(undefined);
 
-function getErrorMessage(error) {
-  return error?.response?.data?.message || error?.message || "Request failed.";
-}
-
 function combineGroups(serverData) {
-  return serverData.groups.map((group) => ({
-    ...group,
-    members: serverData.members.filter(
-      (member) => member.groupId === group.id,
-    ),
-    contributions: serverData.contributions
-      .filter((contribution) => contribution.groupId === group.id)
-      .map((contribution) => ({
-        ...contribution,
-        memberName:
-          contribution.memberName ||
-          serverData.members.find(
-            (member) => member.id === contribution.memberId,
-          )?.name ||
-          "Member",
-      })),
-  }));
+  return serverData.groups.map((group) => {
+    const groupId = getEntityId(group);
+    return {
+      ...group,
+      _id: group._id ?? groupId,
+      members: serverData.members
+        .filter((member) => String(member.groupId) === groupId)
+        .map((member) => ({ ...member, _id: member._id ?? getEntityId(member) })),
+      contributions: serverData.contributions
+        .filter((contribution) => String(contribution.groupId) === groupId)
+        .map((contribution) => ({
+          ...contribution,
+          _id: contribution._id ?? getEntityId(contribution),
+          memberName:
+            contribution.memberName ||
+            serverData.members.find(
+              (member) =>
+                getEntityId(member) === String(contribution.memberId),
+            )?.name ||
+            "Member",
+        })),
+    };
+  });
 }
 
 export function GroupsProvider({ children }) {
@@ -130,15 +133,6 @@ export function GroupsProvider({ children }) {
 
         try {
           const result = await operation();
-          if (result && typeof result === "object" && result.warning) {
-            setRequestStatus({
-              saving: false,
-              message: successMessage,
-              error: result.warning,
-            });
-            return result.value;
-          }
-
           setRequestStatus({
             saving: false,
             message: successMessage,
@@ -146,7 +140,7 @@ export function GroupsProvider({ children }) {
           });
           return result;
         } catch (requestError) {
-          const message = getErrorMessage(requestError);
+          const message = getApiErrorMessage(requestError);
           setRequestStatus({
             saving: false,
             message: "",
@@ -166,41 +160,60 @@ export function GroupsProvider({ children }) {
 
   const createGroup = useCallback(
     (details) => {
-      const draft = createGroupInGroups(
-        [],
-        details,
-        globalThis.crypto.randomUUID(),
-      )[0];
-      const groupData = { ...draft };
-      delete groupData.members;
-      delete groupData.contributions;
+      const draft = createGroupInGroups([], details)[0];
+      const payload = {
+        name: draft.name,
+        contributionAmount: draft.contributionAmount,
+        frequency: draft.frequency,
+        startDate: draft.startDate,
+        currentRound: draft.currentRound,
+      };
 
       return saveRequest("Group", async () => {
-        const savedGroup = (await api.post("/groups", groupData)).data;
+        const savedGroup = (await api.post("/groups", payload)).data;
         setServerData((current) => ({
           ...current,
           groups: [...current.groups, savedGroup],
         }));
-        return savedGroup.id;
+        return getEntityId(savedGroup);
       }, "Group created.");
     },
     [saveRequest],
   );
 
+  const updateGroup = useCallback(
+    (groupId, details) =>
+      saveRequest("Group", async () => {
+        const updatedGroup = (
+          await api.patch(`/groups/${encodeURIComponent(groupId)}`, details)
+        ).data;
+        const targetId = String(groupId);
+        setServerData((current) => ({
+          ...current,
+          groups: current.groups.map((group) =>
+            getEntityId(group) === targetId ? updatedGroup : group,
+          ),
+        }));
+        return updatedGroup;
+      }, "Group updated."),
+    [saveRequest],
+  );
+
   const addMember = useCallback(
     (groupId, name) => {
-      const updatedGroups = addMemberToGroups(
-        groups,
-        groupId,
-        name,
-        globalThis.crypto.randomUUID(),
+      const updatedGroups = addMemberToGroups(groups, groupId, name);
+      const group = updatedGroups.find(
+        (entry) => getEntityId(entry) === String(groupId),
       );
-      const group = updatedGroups.find((entry) => entry.id === groupId);
       const member = group.members[group.members.length - 1];
 
       return saveRequest("Member", async () => {
         const savedMember = (
-          await api.post("/members", { ...member, groupId })
+          await api.post("/members", {
+            groupId,
+            name: member.name,
+            paid: false,
+          })
         ).data;
         setServerData((current) => ({
           ...current,
@@ -216,8 +229,8 @@ export function GroupsProvider({ children }) {
     (groupId, memberId) => {
       const updatedGroups = toggleMemberPaid(groups, groupId, memberId);
       const member = updatedGroups
-        .find((group) => group.id === groupId)
-        .members.find((entry) => entry.id === memberId);
+        .find((group) => getEntityId(group) === String(groupId))
+        .members.find((entry) => getEntityId(entry) === String(memberId));
 
       return saveRequest("Member status", async () => {
         const updatedMember = (
@@ -225,10 +238,11 @@ export function GroupsProvider({ children }) {
             paid: member.paid,
           })
         ).data;
+        const targetId = String(memberId);
         setServerData((current) => ({
           ...current,
           members: current.members.map((entry) =>
-            entry.id === memberId ? updatedMember : entry,
+            getEntityId(entry) === targetId ? updatedMember : entry,
           ),
         }));
         return updatedMember;
@@ -240,13 +254,14 @@ export function GroupsProvider({ children }) {
   const removeMember = useCallback(
     (groupId, memberId) => {
       removeMemberFromGroups(groups, groupId, memberId);
+      const targetId = String(memberId);
 
       return saveRequest("Member", async () => {
         await api.delete(`/members/${encodeURIComponent(memberId)}`);
         setServerData((current) => ({
           ...current,
           members: current.members.filter(
-            (member) => member.id !== memberId,
+            (member) => getEntityId(member) !== targetId,
           ),
         }));
       }, "Member removed.");
@@ -256,83 +271,57 @@ export function GroupsProvider({ children }) {
 
   const recordContribution = useCallback(
     (groupId, details) => {
-      const updatedGroups = recordGroupContribution(
-        groups,
-        groupId,
-        details,
-        globalThis.crypto.randomUUID(),
+      const updatedGroups = recordGroupContribution(groups, groupId, details);
+      const group = updatedGroups.find(
+        (entry) => getEntityId(entry) === String(groupId),
       );
-      const group = updatedGroups.find((entry) => entry.id === groupId);
-      const contribution = {
-        ...group.contributions[group.contributions.length - 1],
+      const draft = group.contributions[group.contributions.length - 1];
+      const payload = {
         groupId,
+        memberId: draft.memberId,
+        amount: draft.amount,
+        date: draft.date,
+        round: draft.round,
       };
+      const targetMemberId = String(draft.memberId);
 
       return saveRequest("Contribution", async () => {
-        const savedContribution = (
-          await api.post("/contributions", contribution)
-        ).data;
+        const savedContribution = (await api.post("/contributions", payload))
+          .data;
         setServerData((current) => ({
           ...current,
           contributions: [...current.contributions, savedContribution],
+          members: current.members.map((member) =>
+            getEntityId(member) === targetMemberId
+              ? { ...member, paid: true }
+              : member,
+          ),
         }));
-
-        try {
-          const updatedMember = (
-            await api.patch(
-              `/members/${encodeURIComponent(details.memberId)}`,
-              { paid: true },
-            )
-          ).data;
-          setServerData((current) => ({
-            ...current,
-            members: current.members.map((member) =>
-              member.id === updatedMember.id ? updatedMember : member,
-            ),
-          }));
-        } catch (requestError) {
-          return {
-            value: savedContribution,
-            warning: `The contribution was saved, but the member status could not be updated: ${getErrorMessage(requestError)}`,
-          };
-        }
-
         return savedContribution;
       }, "Contribution recorded.");
     },
     [groups, saveRequest],
   );
 
-  const updateGroup = useCallback(
-    (groupId, details) =>
-      saveRequest("Group", async () => {
-        const updatedGroup = (
-          await api.patch(`/groups/${encodeURIComponent(groupId)}`, details)
-        ).data;
-        setServerData((current) => ({
-          ...current,
-          groups: current.groups.map((group) =>
-            group.id === groupId ? updatedGroup : group,
-          ),
-        }));
-        return updatedGroup;
-      }, "Group updated."),
-    [saveRequest],
-  );
-
   const deleteGroup = useCallback(
-    (groupId) =>
-      saveRequest("Group", async () => {
+    (groupId) => {
+      const targetId = String(groupId);
+      return saveRequest("Group", async () => {
         await api.delete(`/groups/${encodeURIComponent(groupId)}`);
         setServerData((current) => ({
           ...current,
-          groups: current.groups.filter((group) => group.id !== groupId),
-          members: current.members.filter((member) => member.groupId !== groupId),
+          groups: current.groups.filter(
+            (group) => getEntityId(group) !== targetId,
+          ),
+          members: current.members.filter(
+            (member) => String(member.groupId) !== targetId,
+          ),
           contributions: current.contributions.filter(
-            (contribution) => contribution.groupId !== groupId,
+            (contribution) => String(contribution.groupId) !== targetId,
           ),
         }));
-      }, "Group deleted."),
+      }, "Group deleted.");
+    },
     [saveRequest],
   );
 
