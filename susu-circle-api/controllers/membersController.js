@@ -1,42 +1,38 @@
-import { randomUUID } from "node:crypto";
-import { findById } from "../data/store.js";
+import mongoose from "mongoose";
+import asyncHandler from "../middleware/asyncHandler.js";
 import { createHttpError } from "../middleware/errors.js";
+import Member from "../models/Member.js";
 
-export function listMembers(request, response) {
-  const { members } = request.app.locals.data;
-  response.json(
-    request.group
-      ? members.filter(
-          (member) => String(member.groupId) === String(request.group.id),
-        )
-      : members,
-  );
-}
+export const listMembers = asyncHandler(async (request, response) => {
+  const filter = request.group ? { groupId: request.group._id } : {};
+  const members = await Member.find(filter).sort({ createdAt: 1 });
+  response.json(members);
+});
 
-export function createMember(request, response) {
-  const data = request.app.locals.data;
+export const createMember = asyncHandler(async (request, response) => {
   const body = request.validatedMember;
-  const member = {
-    id: body.id === undefined ? randomUUID() : String(body.id),
-    groupId: request.group.id,
+  const member = await Member.create({
+    groupId: request.group._id,
     name: body.name,
     paid: body.paid === true || body.status === "paid",
-  };
-  if (findById(data.members, member.id)) {
-    member.id = randomUUID();
-  }
-  data.members.push(member);
+  });
   response.status(201).json(member);
-}
+});
 
-export function updateMember(request, response, next) {
-  const member = findById(request.app.locals.data.members, request.params.id);
+export const updateMember = asyncHandler(async (request, response, next) => {
+  if (!mongoose.isValidObjectId(request.params.id)) {
+    return next(createHttpError(400, "Invalid member ID."));
+  }
+
+  const member = await Member.findById(request.params.id);
   if (!member) {
     return next(createHttpError(404, "Member not found."));
   }
 
   const body =
-    request.body !== null && typeof request.body === "object" && !Array.isArray(request.body)
+    request.body !== null &&
+    typeof request.body === "object" &&
+    !Array.isArray(request.body)
       ? request.body
       : {};
   if (typeof body.paid === "boolean") {
@@ -46,15 +42,20 @@ export function updateMember(request, response, next) {
   } else {
     return next(createHttpError(400, "Status must be paid or pending."));
   }
-  response.json(member);
-}
 
-export function deleteMember(request, response, next) {
-  const data = request.app.locals.data;
-  const member = findById(data.members, request.params.id);
-  if (!member) {
+  const updatedMember = await member.save();
+  return response.json(updatedMember);
+});
+
+export const deleteMember = asyncHandler(async (request, response, next) => {
+  if (!mongoose.isValidObjectId(request.params.id)) {
+    return next(createHttpError(400, "Invalid member ID."));
+  }
+
+  const deleted = await Member.findByIdAndDelete(request.params.id);
+  if (!deleted) {
     return next(createHttpError(404, "Member not found."));
   }
-  data.members.splice(data.members.indexOf(member), 1);
-  response.status(204).end();
-}
+
+  return response.status(204).end();
+});

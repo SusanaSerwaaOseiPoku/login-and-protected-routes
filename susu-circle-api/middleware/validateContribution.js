@@ -1,14 +1,24 @@
-import { findById } from "../data/store.js";
+import mongoose from "mongoose";
+import Member from "../models/Member.js";
+import asyncHandler from "./asyncHandler.js";
 import { createHttpError } from "./errors.js";
 
-export default function validateContribution(request, _response, next) {
+const validateContribution = asyncHandler(async (request, _response, next) => {
   const group = request.group;
   if (!group) {
     return next(createHttpError(404, "Group not found."));
   }
 
-  const member = findById(request.app.locals.data.members, request.body?.memberId);
-  if (!member || String(member.groupId) !== String(group.id)) {
+  const memberId = request.body?.memberId;
+  if (!memberId) {
+    return next(createHttpError(404, "Member not found in this group."));
+  }
+  if (!mongoose.isValidObjectId(memberId)) {
+    return next(createHttpError(400, "Invalid member ID."));
+  }
+
+  const member = await Member.findById(memberId);
+  if (!member || String(member.groupId) !== String(group._id)) {
     return next(createHttpError(404, "Member not found in this group."));
   }
 
@@ -21,5 +31,7 @@ export default function validateContribution(request, _response, next) {
 
   request.member = member;
   request.validatedContribution = { amount };
-  next();
-}
+  return next();
+});
+
+export default validateContribution;

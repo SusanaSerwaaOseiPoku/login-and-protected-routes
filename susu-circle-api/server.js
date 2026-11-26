@@ -2,7 +2,7 @@ import "dotenv/config";
 import { fileURLToPath } from "node:url";
 import cors from "cors";
 import express from "express";
-import { createStarterData } from "./data/store.js";
+import connectDB from "./config/db.js";
 import { errorHandler, notFound } from "./middleware/errors.js";
 import logger from "./middleware/logger.js";
 import authRouter from "./routes/auth.js";
@@ -12,9 +12,8 @@ import membersRouter from "./routes/members.js";
 
 const PORT = Number(process.env.PORT) || 3001;
 
-export function createApp(data = createStarterData()) {
+export function createApp() {
   const app = express();
-  app.locals.data = data;
 
   app.use(logger);
   app.use(cors());
@@ -31,10 +30,17 @@ export function createApp(data = createStarterData()) {
   return app;
 }
 
-const app = createApp();
+export async function startServer() {
+  await connectDB();
+  const app = createApp();
+  return app.listen(PORT, () => {
+    console.log(`Susu Circle API listening at http://localhost:${PORT}`);
+  });
+}
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  app.listen(PORT, () => {
-    console.log(`Susu Circle API listening at http://localhost:${PORT}`);
+  startServer().catch((error) => {
+    console.error("Failed to start Susu Circle API:", error.message);
+    process.exit(1);
   });
 }
