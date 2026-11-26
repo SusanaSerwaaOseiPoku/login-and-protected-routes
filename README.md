@@ -1,42 +1,47 @@
-# Susu Circle — Auth, Protected Routes & MongoDB Persistence
+# Susu Circle — Auth, MongoDB Persistence & Linked Collections
 
-Full-stack Susu Circle application with JWT authentication, protected routes,
-group ownership authorization, and **MongoDB Atlas + Mongoose** persistence:
+Full-stack Susu Circle application with JWT authentication, `checkOwner`
+authorization, MongoDB Atlas + Mongoose persistence, `ref`/`populate`
+relationships, server-calculated totals, and searchable/paginated lists.
 
-- **`susu-circle-api/`** — Express + Mongoose API with `connectDB()` before
-  startup, `User`, `Group`, `Member`, and `Contribution` models, `asyncHandler`
-  controllers, `Group.findById` (`400` bad ID / `404` missing), bcrypt password
-  hashing, JWT auth, and owner-only group edits/deletes.
+## Collections Relationship Diagram
+
+```mermaid
+erDiagram
+  USER ||--o{ GROUP : "owns (owner)"
+  USER ||--o{ MEMBER : "linked (user)"
+  GROUP ||--o{ MEMBER : "contains (group)"
+  GROUP ||--o{ CONTRIBUTION : "records (group)"
+  MEMBER ||--o{ CONTRIBUTION : "pays (member)"
+```
+
+## Structure
+
+- **`susu-circle-api/`** — Express + Mongoose API with `User`, `Group`
+  (`owner` + virtual `memberCount`), `Member` (`group` + `user`), and
+  `Contribution` (`group` + `member`) models, `GET /groups/mine` (above `/:id`),
+  `checkOwner`, `GET /groups/:id/contributions` with server `totalSaved`, and
+  search/sort/pagination (`page` & `limit`).
   See [`susu-circle-api/README.md`](./susu-circle-api/README.md).
-- **`susu-circle/`** — React + Vite frontend with Login/Register, Header logout,
-  Axios JWT Bearer token interceptor, and full MongoDB `_id` support.
+- **`susu-circle/`** — React + Vite app with **My Groups** page, **All Circles**
+  search/sort/page buttons, dedicated **Group page** showing members and
+  populated contributions, and Login/Logout over Axios.
   See [`susu-circle/README.md`](./susu-circle/README.md).
-- **`vibe-coding-log.md`** — Log of AI-assisted work, verification checks, and
-  student follow-up items (Atlas cluster setup & screenshot).
+- **`vibe-coding-log.md`** — Development log covering Week 15 (MongoDB) and
+  Week 16 (Linked collections, populate, and pagination).
 
 ## Quick start
 
-1. **API** (`susu-circle-api/`):
-   ```sh
-   cd susu-circle-api
-   cp .env.example .env
-   # Add your MongoDB Atlas MONGO_URI and JWT_SECRET to .env
-   npm install
-   npm run dev
-   ```
-2. **React app** (`susu-circle/`):
-   ```sh
-   cd susu-circle
-   npm install
-   npm run dev
-   ```
-
-## Tests
-
 ```sh
-# API tests
-cd susu-circle-api && npm test
+# 1. Start the API
+cd susu-circle-api
+cp .env.example .env
+# Add your MongoDB Atlas MONGO_URI and JWT_SECRET to .env
+npm install
+npm run dev
 
-# React tests & build
-cd susu-circle && npm test && npm run build
+# 2. Start the React app
+cd ../susu-circle
+npm install
+npm run dev
 ```

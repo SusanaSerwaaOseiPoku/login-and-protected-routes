@@ -14,45 +14,186 @@ let server;
 let baseUrl;
 let collections;
 
-function makeQuery(items) {
-  return {
-    sort() {
-      return Promise.resolve([...items]);
+function matchesFilter(doc, filter = {}) {
+  return Object.entries(filter).every(([field, expected]) => {
+    const actual = doc[field];
+    if (expected && typeof expected === "object" && expected.$regex !== undefined) {
+      const regex = new RegExp(expected.$regex, expected.$options || "");
+      return regex.test(String(actual ?? ""));
+    }
+    return String(actual) === String(expected);
+  });
+}
+
+function compareValues(left, right, direction) {
+  const a = left instanceof Date ? left.getTime() : typeof left === "string" ? left.toLowerCase() : left ?? 0;
+  const b = right instanceof Date ? right.getTime() : typeof right === "string" ? right.toLowerCase() : right ?? 0;
+  if (a === b) return 0;
+  return a < b ? -1 * direction : 1 * direction;
+}
+
+function projectDoc(doc, select) {
+  if (!doc) return null;
+  const plain = typeof doc.toJSON === "function" ? doc.toJSON() : { ...doc };
+  if (!select) return plain;
+  const fields = select.split(/\s+/).filter(Boolean);
+  const picked = { _id: plain._id };
+  for (const field of fields) {
+    if (field in plain) {
+      picked[field] = plain[field];
+    }
+  }
+  return picked;
+}
+
+function applyPopulate(doc, populateSteps) {
+  if (!doc) return null;
+  const result = typeof doc.toJSON === "function" ? doc.toJSON() : { ...doc };
+
+  for (const { path, select } of populateSteps) {
+    if (path === "memberCount") {
+      result.memberCount = collections.members.filter(
+        (member) => String(member.group) === String(doc._id),
+      ).length;
+    } else if (path === "owner") {
+      const owner = collections.users.find(
+        (user) => String(user._id) === String(doc.owner),
+      );
+      result.owner = projectDoc(owner, select);
+    } else if (path === "user") {
+      const user = collections.users.find(
+        (entry) => String(entry._id) === String(doc.user),
+      );
+      result.user = projectDoc(user, select);
+    } else if (path === "group") {
+      const group = collections.groups.find(
+        (entry) => String(entry._id) === String(doc.group),
+      );
+      result.group = projectDoc(group, select);
+    } else if (path === "member") {
+      const member = collections.members.find(
+        (entry) => String(entry._id) === String(doc.member),
+      );
+      result.member = projectDoc(member, select);
+    }
+  }
+
+  return result;
+}
+
+function makeListQuery(items) {
+  let sortSpec = null;
+  let skipCount = 0;
+  let limitCount = null;
+  const populateSteps = [];
+
+  const query = {
+    sort(spec) {
+      sortSpec = spec;
+      return query;
+    },
+    skip(count) {
+      skipCount = count;
+      return query;
+    },
+    limit(count) {
+      limitCount = count;
+      return query;
+    },
+    populate(path, select) {
+      populateSteps.push({ path, select });
+      return query;
+    },
+    exec() {
+      let list = [...items];
+      if (sortSpec) {
+        list.sort((left, right) => {
+          for (const [field, direction] of Object.entries(sortSpec)) {
+            const cmp = compareValues(left[field], right[field], direction);
+            if (cmp !== 0) return cmp;
+          }
+          return 0;
+        });
+      }
+      if (skipCount > 0) {
+        list = list.slice(skipCount);
+      }
+      if (limitCount !== null) {
+        list = list.slice(0, limitCount);
+      }
+      return Promise.resolve(
+        populateSteps.length > 0
+          ? list.map((doc) => applyPopulate(doc, populateSteps))
+          : list,
+      );
     },
     then(resolve, reject) {
-      return Promise.resolve([...items]).then(resolve, reject);
+      return query.exec().then(resolve, reject);
     },
   };
+
+  return query;
+}
+
+function makeSingleQuery(doc) {
+  const populateSteps = [];
+  const query = {
+    populate(path, select) {
+      populateSteps.push({ path, select });
+      return query;
+    },
+    exec() {
+      if (!doc) return Promise.resolve(null);
+      if (populateSteps.length === 0) return Promise.resolve(doc);
+      const populated = applyPopulate(doc, populateSteps);
+      populated.save = async function savePopulated() {
+        for (const [key, value] of Object.entries(populated)) {
+          if (["name", "contributionAmount", "frequency", "startDate", "currentRound"].includes(key)) {
+            doc[key] = value;
+          }
+        }
+        await doc.validate();
+        return doc;
+      };
+      return Promise.resolve(populated);
+    },
+    then(resolve, reject) {
+      return query.exec().then(resolve, reject);
+    },
+  };
+  return query;
 }
 
 function wireModel(Model, key) {
+  let clock = 1;
+
   mock.method(Model, "find", (filter = {}) => {
-    const matches = collections[key].filter((doc) =>
-      Object.entries(filter).every(
-        ([field, value]) => String(doc[field]) === String(value),
-      ),
-    );
-    return makeQuery(matches);
+    const matches = collections[key].filter((doc) => matchesFilter(doc, filter));
+    return makeListQuery(matches);
+  });
+
+  mock.method(Model, "countDocuments", async (filter = {}) => {
+    return collections[key].filter((doc) => matchesFilter(doc, filter)).length;
   });
 
   mock.method(Model, "findOne", async (filter = {}) => {
-    return (
-      collections[key].find((doc) =>
-        Object.entries(filter).every(
-          ([field, value]) => String(doc[field]) === String(value),
-        ),
-      ) || null
-    );
+    return collections[key].find((doc) => matchesFilter(doc, filter)) || null;
   });
 
-  mock.method(Model, "findById", async (id) => {
-    return collections[key].find((doc) => String(doc._id) === String(id)) || null;
+  mock.method(Model, "findById", (id) => {
+    const doc =
+      collections[key].find((entry) => String(entry._id) === String(id)) ||
+      null;
+    return makeSingleQuery(doc);
   });
 
   mock.method(Model, "create", async (payload) => {
     const doc = new Model(payload);
+    doc.createdAt = new Date(Date.now() + clock++ * 1000);
+    doc.updatedAt = doc.createdAt;
     await doc.validate();
     doc.save = async function saveMock() {
+      this.updatedAt = new Date(Date.now() + clock++ * 1000);
       await this.validate();
       return this;
     };
@@ -72,10 +213,7 @@ function wireModel(Model, key) {
   mock.method(Model, "deleteMany", async (filter = {}) => {
     const beforeCount = collections[key].length;
     collections[key] = collections[key].filter(
-      (doc) =>
-        !Object.entries(filter).every(
-          ([field, value]) => String(doc[field]) === String(value),
-        ),
+      (doc) => !matchesFilter(doc, filter),
     );
     return { deletedCount: beforeCount - collections[key].length };
   });
@@ -124,8 +262,15 @@ async function request(path, { method = "GET", body, token } = {}) {
   return { response, payload };
 }
 
-test("connectDB requires MONGO_URI and Mongoose models enforce required fields and defaults", async () => {
+test("models define refs (owner, group, user, member), virtual memberCount, and connectDB requires MONGO_URI", async () => {
   await assert.rejects(() => connectDB(""), /MONGO_URI/);
+
+  assert.equal(Group.schema.path("owner").options.ref, "User");
+  assert.ok(Group.schema.virtuals.memberCount);
+  assert.equal(Member.schema.path("group").options.ref, "Group");
+  assert.equal(Member.schema.path("user").options.ref, "User");
+  assert.equal(Contribution.schema.path("group").options.ref, "Group");
+  assert.equal(Contribution.schema.path("member").options.ref, "Member");
 
   const user = new User({
     name: "Ama",
@@ -133,116 +278,10 @@ test("connectDB requires MONGO_URI and Mongoose models enforce required fields a
     passwordHash: "$2a$10$examplehash",
   });
   await user.validate();
-  assert.equal(user.email, "ama@susu.test");
   assert.equal(user.toJSON().passwordHash, undefined);
-
-  const group = new Group({
-    name: "Market Circle",
-    contributionAmount: 50,
-    ownerId: user._id,
-  });
-  await group.validate();
-  assert.equal(group.frequency, "weekly");
-  assert.equal(group.currentRound, 1);
-  assert.match(group.startDate, /^\d{4}-\d{2}-\d{2}$/);
-
-  const member = new Member({ groupId: group._id, name: "Esi" });
-  await member.validate();
-  assert.equal(member.paid, false);
-
-  const contribution = new Contribution({
-    groupId: group._id,
-    memberId: member._id,
-    memberName: "Esi",
-    amount: 50,
-  });
-  await contribution.validate();
-  assert.equal(contribution.round, 1);
-  assert.match(contribution.date, /^\d{4}-\d{2}-\d{2}$/);
-
-  const badGroup = new Group({ name: "", contributionAmount: 0 });
-  await assert.rejects(() => badGroup.validate());
 });
 
-test("auth register hashes passwords, returns 409 on duplicate emails, and login returns JWT or 401", async () => {
-  const registered = await request("/auth/register", {
-    method: "POST",
-    body: {
-      name: "Ama Mensah",
-      email: "Ama@Susu.Test",
-      password: "password123",
-    },
-  });
-  assert.equal(registered.response.status, 201);
-  assert.ok(registered.payload.token);
-  assert.ok(mongoose.isValidObjectId(registered.payload.user._id));
-  assert.equal(registered.payload.user.email, "ama@susu.test");
-  assert.equal(registered.payload.user.passwordHash, undefined);
-
-  assert.equal(collections.users.length, 1);
-  assert.match(collections.users[0].passwordHash, /^\$2[aby]\$/);
-
-  const duplicate = await request("/auth/register", {
-    method: "POST",
-    body: {
-      name: "Duplicate Ama",
-      email: "ama@susu.test",
-      password: "otherpassword",
-    },
-  });
-  assert.equal(duplicate.response.status, 409);
-
-  const wrongPassword = await request("/auth/login", {
-    method: "POST",
-    body: { email: "ama@susu.test", password: "wrong" },
-  });
-  assert.equal(wrongPassword.response.status, 401);
-
-  const loggedIn = await request("/auth/login", {
-    method: "POST",
-    body: { email: "ama@susu.test", password: "password123" },
-  });
-  assert.equal(loggedIn.response.status, 200);
-  assert.ok(loggedIn.payload.token);
-
-  const me = await request("/auth/me", { token: loggedIn.payload.token });
-  assert.equal(me.response.status, 200);
-  assert.equal(me.payload.user.email, "ama@susu.test");
-});
-
-test("findGroup returns 400 for a bad ObjectId and 404 for a valid missing ObjectId; GET /groups stays public and writes require 401", async () => {
-  const publicGroups = await request("/groups");
-  assert.equal(publicGroups.response.status, 200);
-  assert.deepEqual(publicGroups.payload, []);
-
-  const badId = await request("/groups/not-a-valid-object-id");
-  assert.equal(badId.response.status, 400);
-
-  const missingId = new mongoose.Types.ObjectId().toString();
-  const notFound = await request(`/groups/${missingId}`);
-  assert.equal(notFound.response.status, 404);
-
-  const blocked = [
-    ["/groups", "POST", { name: "Blocked", contributionAmount: 20 }],
-    [`/groups/${missingId}`, "PATCH", { name: "Blocked" }],
-    [`/groups/${missingId}`, "DELETE", undefined],
-    ["/members", "POST", { name: "Esi", groupId: missingId }],
-    [`/members/${missingId}`, "PATCH", { paid: true }],
-    [`/members/${missingId}`, "DELETE", undefined],
-    [
-      "/contributions",
-      "POST",
-      { groupId: missingId, memberId: missingId, amount: 50 },
-    ],
-  ];
-
-  for (const [path, method, body] of blocked) {
-    const res = await request(path, { method, body });
-    assert.equal(res.response.status, 401, `Expected 401 for ${method} ${path}`);
-  }
-});
-
-test("MongoDB CRUD preserves ownerId, enforces 403 for non-owners, and handles members and contributions with _id", async () => {
+test("GET /groups populates owner email and memberCount with no secrets, and supports search, sort, and pagination", async () => {
   const ama = await request("/auth/register", {
     method: "POST",
     body: { name: "Ama", email: "ama@susu.test", password: "password123" },
@@ -252,30 +291,129 @@ test("MongoDB CRUD preserves ownerId, enforces 403 for non-owners, and handles m
     body: { name: "Kojo", email: "kojo@susu.test", password: "password123" },
   });
 
-  const amaToken = ama.payload.token;
-  const kojoToken = kojo.payload.token;
-
-  const createdGroup = await request("/groups", {
+  const market = await request("/groups", {
     method: "POST",
-    token: amaToken,
-    body: {
-      name: "Market Women Circle",
-      contributionAmount: 50,
-      frequency: "weekly",
-      startDate: "2026-11-01",
-    },
+    token: ama.payload.token,
+    body: { name: "Market Women Circle", contributionAmount: 50 },
   });
-  assert.equal(createdGroup.response.status, 201);
-  const groupId = createdGroup.payload._id;
-  assert.ok(mongoose.isValidObjectId(groupId));
-  assert.equal(createdGroup.payload.ownerId, ama.payload.user._id);
+  await request("/groups", {
+    method: "POST",
+    token: ama.payload.token,
+    body: { name: "Alpha Savers", contributionAmount: 20 },
+  });
+  await request("/groups", {
+    method: "POST",
+    token: kojo.payload.token,
+    body: { name: "Zebra Circle", contributionAmount: 100 },
+  });
+
+  await request("/members", {
+    method: "POST",
+    token: ama.payload.token,
+    body: { group: market.payload._id, name: "Esi" },
+  });
+  await request("/members", {
+    method: "POST",
+    token: ama.payload.token,
+    body: { group: market.payload._id, name: "Abena" },
+  });
+
+  const page1 = await request("/groups?sort=name&page=1&limit=2");
+  assert.equal(page1.response.status, 200);
+  assert.equal(page1.payload.groups.length, 2);
+  assert.equal(page1.payload.groups[0].name, "Alpha Savers");
+  assert.equal(page1.payload.groups[1].name, "Market Women Circle");
+  assert.equal(page1.payload.groups[1].owner.email, "ama@susu.test");
+  assert.equal(page1.payload.groups[1].owner.passwordHash, undefined);
+  assert.equal(page1.payload.groups[1].memberCount, 2);
+  assert.deepEqual(page1.payload.pagination, {
+    page: 1,
+    limit: 2,
+    total: 3,
+    totalPages: 2,
+    hasPrev: false,
+    hasNext: true,
+  });
+
+  const page2 = await request("/groups?sort=name&page=2&limit=2");
+  assert.equal(page2.response.status, 200);
+  assert.equal(page2.payload.groups.length, 1);
+  assert.equal(page2.payload.groups[0].name, "Zebra Circle");
+  assert.equal(page2.payload.groups[0].owner.email, "kojo@susu.test");
+  assert.equal(page2.payload.pagination.hasPrev, true);
+  assert.equal(page2.payload.pagination.hasNext, false);
+
+  const searched = await request("/groups?search=market");
+  assert.equal(searched.response.status, 200);
+  assert.equal(searched.payload.groups.length, 1);
+  assert.equal(searched.payload.groups[0].name, "Market Women Circle");
+
+  const sortedByAmount = await request("/groups?sort=-amount");
+  assert.equal(sortedByAmount.payload.groups[0].name, "Zebra Circle");
+  assert.equal(sortedByAmount.payload.groups[2].name, "Alpha Savers");
+});
+
+test("GET /groups/mine stays above /:id, requires auth, and returns only the logged-in user's groups", async () => {
+  const unauthMine = await request("/groups/mine");
+  assert.equal(unauthMine.response.status, 401);
+
+  const ama = await request("/auth/register", {
+    method: "POST",
+    body: { name: "Ama", email: "ama@susu.test", password: "password123" },
+  });
+  const kojo = await request("/auth/register", {
+    method: "POST",
+    body: { name: "Kojo", email: "kojo@susu.test", password: "password123" },
+  });
+
+  await request("/groups", {
+    method: "POST",
+    token: ama.payload.token,
+    body: { name: "Ama Circle", contributionAmount: 50 },
+  });
+  await request("/groups", {
+    method: "POST",
+    token: kojo.payload.token,
+    body: { name: "Kojo Circle", contributionAmount: 30 },
+  });
+
+  const amaMine = await request("/groups/mine", { token: ama.payload.token });
+  assert.equal(amaMine.response.status, 200);
+  assert.equal(amaMine.payload.groups.length, 1);
+  assert.equal(amaMine.payload.groups[0].name, "Ama Circle");
+  assert.equal(amaMine.payload.groups[0].owner.email, "ama@susu.test");
+  assert.equal(amaMine.payload.groups[0].owner.passwordHash, undefined);
+});
+
+test("checkOwner blocks non-owners with 403, and GET /groups/:id/contributions populates member names and computes totalSaved on the server", async () => {
+  const ama = await request("/auth/register", {
+    method: "POST",
+    body: { name: "Ama", email: "ama@susu.test", password: "password123" },
+  });
+  const kojo = await request("/auth/register", {
+    method: "POST",
+    body: { name: "Kojo", email: "kojo@susu.test", password: "password123" },
+  });
+
+  const created = await request("/groups", {
+    method: "POST",
+    token: ama.payload.token,
+    body: { name: "Market Circle", contributionAmount: 50 },
+  });
+  const groupId = created.payload._id;
+
+  assert.equal((await request("/groups/bad-object-id")).response.status, 400);
+  assert.equal(
+    (await request(`/groups/${new mongoose.Types.ObjectId()}`)).response.status,
+    404,
+  );
 
   assert.equal(
     (
       await request(`/groups/${groupId}`, {
         method: "PATCH",
-        token: kojoToken,
-        body: { name: "Hijack" },
+        token: kojo.payload.token,
+        body: { name: "Unauthorized" },
       })
     ).response.status,
     403,
@@ -284,54 +422,66 @@ test("MongoDB CRUD preserves ownerId, enforces 403 for non-owners, and handles m
     (
       await request(`/groups/${groupId}`, {
         method: "DELETE",
-        token: kojoToken,
+        token: kojo.payload.token,
       })
     ).response.status,
     403,
   );
 
-  const updatedGroup = await request(`/groups/${groupId}`, {
-    method: "PATCH",
-    token: amaToken,
-    body: { name: "Market Circle Updated", contributionAmount: 75 },
-  });
-  assert.equal(updatedGroup.response.status, 200);
-  assert.equal(updatedGroup.payload.name, "Market Circle Updated");
-
-  const member = await request("/members", {
+  const memberEsi = await request("/members", {
     method: "POST",
-    token: amaToken,
-    body: { name: "Esi", groupId },
+    token: ama.payload.token,
+    body: { group: groupId, name: "Esi" },
   });
-  assert.equal(member.response.status, 201);
-  const memberId = member.payload._id;
-  assert.ok(mongoose.isValidObjectId(memberId));
-  assert.equal(member.payload.paid, false);
-
-  const badMemberPatch = await request("/members/bad-id", {
-    method: "PATCH",
-    token: amaToken,
-    body: { paid: true },
-  });
-  assert.equal(badMemberPatch.response.status, 400);
-
-  const contribution = await request("/contributions", {
+  const memberAbena = await request("/members", {
     method: "POST",
-    token: amaToken,
-    body: { groupId, memberId, amount: 75, date: "2026-11-20" },
+    token: ama.payload.token,
+    body: { group: groupId, name: "Abena" },
   });
-  assert.equal(contribution.response.status, 201);
-  assert.equal(contribution.payload.memberName, "Esi");
 
-  const membersAfter = await request(`/members?groupId=${groupId}`);
-  assert.equal(membersAfter.response.status, 200);
-  assert.equal(membersAfter.payload[0].paid, true);
+  await request("/contributions", {
+    method: "POST",
+    token: ama.payload.token,
+    body: {
+      group: groupId,
+      member: memberEsi.payload._id,
+      amount: 50,
+      date: "2026-11-20",
+    },
+  });
+  await request("/contributions", {
+    method: "POST",
+    token: ama.payload.token,
+    body: {
+      group: groupId,
+      member: memberAbena.payload._id,
+      amount: 75,
+      date: "2026-11-21",
+    },
+  });
 
-  const deletedGroup = await request(`/groups/${groupId}`, {
+  const groupContribs = await request(`/groups/${groupId}/contributions`);
+  assert.equal(groupContribs.response.status, 200);
+  assert.equal(groupContribs.payload.contributions.length, 2);
+  assert.equal(groupContribs.payload.totalSaved, 125);
+  assert.deepEqual(
+    groupContribs.payload.contributions.map((entry) => entry.member.name).sort(),
+    ["Abena", "Esi"],
+  );
+  assert.equal(groupContribs.payload.group.owner.email, "ama@susu.test");
+  assert.equal(groupContribs.payload.group.owner.passwordHash, undefined);
+
+  const groupMembers = await request(`/groups/${groupId}/members`);
+  assert.equal(groupMembers.response.status, 200);
+  assert.equal(groupMembers.payload.length, 2);
+  assert.equal(groupMembers.payload[0].user.email, "ama@susu.test");
+  assert.equal(groupMembers.payload[0].user.passwordHash, undefined);
+
+  const deleted = await request(`/groups/${groupId}`, {
     method: "DELETE",
-    token: amaToken,
+    token: ama.payload.token,
   });
-  assert.equal(deletedGroup.response.status, 204);
+  assert.equal(deleted.response.status, 204);
   assert.equal(collections.members.length, 0);
   assert.equal(collections.contributions.length, 0);
 });

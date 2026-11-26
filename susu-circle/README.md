@@ -1,41 +1,30 @@
 # Susu Circle React App
 
 React + Vite frontend for the Susu Circle savings tracker, connected to the
-MongoDB-backed `susu-circle-api` over Axios with JWT authentication and
-MongoDB `_id` support.
+MongoDB-backed `susu-circle-api` over Axios with JWT auth, **My Groups**,
+search/sort/pagination buttons, and a dedicated **Group page** showing linked
+members and contributions.
 
 ## Features
 
-- Dedicated **Login / Register** page (`POST /auth/login` and `POST /auth/register`).
-- Automatic JWT `Authorization: Bearer <token>` attachment on outgoing Axios
-  requests via an Axios request interceptor (`src/api.js`).
-- Native MongoDB **`_id`** support across groups, members, contributions, and
-  group ownership checks (`ownerId`).
-- **Public browsing** of circles (`GET /groups`, `GET /members`, `GET /contributions`)
-  even when signed out.
-- **Protected actions** when logged in: create groups, edit or delete groups you
-  own (`PATCH /groups/:id`, `DELETE /groups/:id`), manage members, and record
-  contributions — all persisted in MongoDB across server restarts.
-- **Log out** button in the header that clears the token and returns to the
-  login page.
+- **All Circles** (`GET /groups`): displays owner email and member count on
+  every group card, with search by name, sort dropdown, and **page buttons**
+  (`Previous`, numbered pages, `Next`).
+- **My Groups page** (`GET /groups/mine`): protected view showing only circles
+  owned by the logged-in user, with a form to create new circles.
+- **Group page** (`GET /groups/:id/members` & `GET /groups/:id/contributions`):
+  displays populated member names, server-calculated **Total saved**, owner
+  edit/delete controls (`403` for non-owners), member management, and
+  contribution recording.
+- **Login / Register & Logout**: attaches `Authorization: Bearer <token>` via
+  an Axios request interceptor (`src/api.js`) and clears it on logout.
 
 ## Run locally
-
-1. Configure `MONGO_URI` and `JWT_SECRET` in `../susu-circle-api/.env` and start
-   the API (`npm run dev` inside `../susu-circle-api`, or `npm run server` here).
-2. Install dependencies and start the Vite dev server:
 
 ```sh
 npm install
 npm run dev
 ```
-
-Set `VITE_API_BASE_URL` if the API runs on another origin (defaults to
-`http://localhost:3001`).
-
-First time using a fresh MongoDB Atlas database? Click **Register** on the
-Login page to create your account, then create circles and add members. Restart
-the API server and refresh the page to verify everything persists.
 
 ## Test and build
 
