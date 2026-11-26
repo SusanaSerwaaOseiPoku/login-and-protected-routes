@@ -9,7 +9,7 @@ const validateContribution = asyncHandler(async (request, _response, next) => {
     return next(createHttpError(404, "Group not found."));
   }
 
-  const memberId = request.body?.memberId;
+  const memberId = request.body?.member ?? request.body?.memberId;
   if (!memberId) {
     return next(createHttpError(404, "Member not found in this group."));
   }
@@ -18,7 +18,7 @@ const validateContribution = asyncHandler(async (request, _response, next) => {
   }
 
   const member = await Member.findById(memberId);
-  if (!member || String(member.groupId) !== String(group._id)) {
+  if (!member || String(member.group) !== String(group._id)) {
     return next(createHttpError(404, "Member not found in this group."));
   }
 

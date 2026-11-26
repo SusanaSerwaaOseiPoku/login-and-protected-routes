@@ -8,8 +8,12 @@ function createLookupGroup(required) {
     let id;
     if (request.params.id !== undefined) {
       id = request.params.id;
+    } else if (request.body?.group !== undefined) {
+      id = request.body.group;
     } else if (request.body?.groupId !== undefined) {
       id = request.body.groupId;
+    } else if (request.query.group !== undefined) {
+      id = request.query.group;
     } else if (request.query.groupId !== undefined) {
       id = request.query.groupId;
     }
@@ -25,7 +29,10 @@ function createLookupGroup(required) {
       return next(createHttpError(400, "Invalid group ID."));
     }
 
-    const group = await Group.findById(id);
+    const group = await Group.findById(id)
+      .populate("owner", "email")
+      .populate("memberCount");
+
     if (!group) {
       return next(createHttpError(404, "Group not found."));
     }

@@ -4,19 +4,33 @@ import { createHttpError } from "../middleware/errors.js";
 import Member from "../models/Member.js";
 
 export const listMembers = asyncHandler(async (request, response) => {
-  const filter = request.group ? { groupId: request.group._id } : {};
-  const members = await Member.find(filter).sort({ createdAt: 1 });
+  const filter = request.group ? { group: request.group._id } : {};
+  const members = await Member.find(filter)
+    .populate("group", "name")
+    .populate("user", "email")
+    .sort({ createdAt: 1 });
   response.json(members);
 });
 
 export const createMember = asyncHandler(async (request, response) => {
   const body = request.validatedMember;
-  const member = await Member.create({
-    groupId: request.group._id,
+  const userRef =
+    body.user && mongoose.isValidObjectId(body.user)
+      ? body.user
+      : request.user.id;
+
+  const created = await Member.create({
+    group: request.group._id,
+    user: userRef,
     name: body.name,
     paid: body.paid === true || body.status === "paid",
   });
-  response.status(201).json(member);
+
+  const populated = await Member.findById(created._id)
+    .populate("group", "name")
+    .populate("user", "email");
+
+  response.status(201).json(populated || created);
 });
 
 export const updateMember = asyncHandler(async (request, response, next) => {
