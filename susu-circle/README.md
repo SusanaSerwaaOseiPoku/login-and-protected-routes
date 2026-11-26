@@ -1,25 +1,29 @@
 # Susu Circle React App
 
-React frontend for the Susu Circle savings tracker, connected to the Express
-`susu-circle-api` with JWT authentication over Axios.
+React + Vite frontend for the Susu Circle savings tracker, connected to the
+MongoDB-backed `susu-circle-api` over Axios with JWT authentication and
+MongoDB `_id` support.
 
 ## Features
 
 - Dedicated **Login / Register** page (`POST /auth/login` and `POST /auth/register`).
 - Automatic JWT `Authorization: Bearer <token>` attachment on outgoing Axios
   requests via an Axios request interceptor (`src/api.js`).
+- Native MongoDB **`_id`** support across groups, members, contributions, and
+  group ownership checks (`ownerId`).
 - **Public browsing** of circles (`GET /groups`, `GET /members`, `GET /contributions`)
   even when signed out.
 - **Protected actions** when logged in: create groups, edit or delete groups you
   own (`PATCH /groups/:id`, `DELETE /groups/:id`), manage members, and record
-  contributions.
+  contributions — all persisted in MongoDB across server restarts.
 - **Log out** button in the header that clears the token and returns to the
   login page.
 
 ## Run locally
 
-Start the API first from `../susu-circle-api` (or via `npm run server`), then
-run the Vite dev server:
+1. Configure `MONGO_URI` and `JWT_SECRET` in `../susu-circle-api/.env` and start
+   the API (`npm run dev` inside `../susu-circle-api`, or `npm run server` here).
+2. Install dependencies and start the Vite dev server:
 
 ```sh
 npm install
@@ -29,15 +33,9 @@ npm run dev
 Set `VITE_API_BASE_URL` if the API runs on another origin (defaults to
 `http://localhost:3001`).
 
-### Demo accounts
-
-Both demo accounts use password `password123` (stored only as bcrypt hashes on
-the API):
-
-- `ama@susu.test` — owns **Market Women Circle**
-- `kojo@susu.test` — owns **School Friends**
-
-You can also register a brand-new account directly from the Login page.
+First time using a fresh MongoDB Atlas database? Click **Register** on the
+Login page to create your account, then create circles and add members. Restart
+the API server and refresh the page to verify everything persists.
 
 ## Test and build
 

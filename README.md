@@ -1,18 +1,18 @@
-# Susu Circle — Login and Protected Routes
+# Susu Circle — Auth, Protected Routes & MongoDB Persistence
 
-Full-stack authentication and authorization for the Susu Circle app, containing
-both the Express API and the React frontend:
+Full-stack Susu Circle application with JWT authentication, protected routes,
+group ownership authorization, and **MongoDB Atlas + Mongoose** persistence:
 
-- **`susu-circle-api/`** — Express API (Week 13 folder layout) with `bcryptjs`
-  password hashing, JWT auth (`POST /auth/register`, `POST /auth/login`,
-  `GET /auth/me`), `requireAuth` protecting every `POST`, `PATCH`, and `DELETE`,
-  public `GET /groups`, and group `ownerId` enforcement (`403` for non-owners).
-  See [`susu-circle-api/README.md`](./susu-circle-api/README.md) for the full
-  endpoint table and public/protected access list.
-- **`susu-circle/`** — React + Vite frontend with a Login/Register page,
-  Header logout button, Axios JWT Bearer token interceptor, public circle
-  browsing, and owner group editing/deletion.
+- **`susu-circle-api/`** — Express + Mongoose API with `connectDB()` before
+  startup, `User`, `Group`, `Member`, and `Contribution` models, `asyncHandler`
+  controllers, `Group.findById` (`400` bad ID / `404` missing), bcrypt password
+  hashing, JWT auth, and owner-only group edits/deletes.
+  See [`susu-circle-api/README.md`](./susu-circle-api/README.md).
+- **`susu-circle/`** — React + Vite frontend with Login/Register, Header logout,
+  Axios JWT Bearer token interceptor, and full MongoDB `_id` support.
   See [`susu-circle/README.md`](./susu-circle/README.md).
+- **`vibe-coding-log.md`** — Log of AI-assisted work, verification checks, and
+  student follow-up items (Atlas cluster setup & screenshot).
 
 ## Quick start
 
@@ -20,6 +20,7 @@ both the Express API and the React frontend:
    ```sh
    cd susu-circle-api
    cp .env.example .env
+   # Add your MongoDB Atlas MONGO_URI and JWT_SECRET to .env
    npm install
    npm run dev
    ```
