@@ -4,45 +4,47 @@ import GroupDetails from "./components/GroupDetails.jsx";
 import GroupList from "./components/GroupList.jsx";
 import Header from "./components/Header.jsx";
 import LoginPage from "./components/LoginPage.jsx";
+import MyGroupsPage from "./components/MyGroupsPage.jsx";
 import { useAuth } from "./hooks/useAuth.js";
 import { useGroups } from "./hooks/useGroups.js";
-import { getEntityId } from "./state/groupOperations.js";
 import "./App.css";
 
 export default function App() {
-  const {
-    groups,
-    loading,
-    error,
-    retryLoad,
-    saving,
-    saveMessage,
-    saveError,
-  } = useGroups();
+  const { loading, error, retryLoad, saving, saveMessage, saveError } =
+    useGroups();
   const { isAuthenticated, authLoading, user, logout } = useAuth();
   const [view, setView] = useState("login");
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedGroupId, setSelectedGroupId] = useState(null);
+  const [returnView, setReturnView] = useState("circles");
 
   useEffect(() => {
-    if (!authLoading && isAuthenticated) {
+    if (!authLoading && isAuthenticated && view === "login") {
       setView("circles");
     }
-  }, [authLoading, isAuthenticated]);
+  }, [authLoading, isAuthenticated, view]);
 
-  useEffect(() => {
-    if (!groups.some((group) => getEntityId(group) === selectedId)) {
-      setSelectedId(groups[0] ? getEntityId(groups[0]) : null);
+  function handleNavigate(nextView) {
+    setView(nextView);
+    if (nextView !== "group") {
+      setSelectedGroupId(null);
     }
-  }, [groups, selectedId]);
+  }
+
+  function handleOpenGroup(groupId, fromView) {
+    setReturnView(fromView);
+    setSelectedGroupId(groupId);
+    setView("group");
+  }
 
   function handleLogout() {
     logout();
+    setSelectedGroupId(null);
     setView("login");
   }
 
   return (
     <div className="app-shell">
-      <Header view={view} onNavigate={setView} onLogout={handleLogout} />
+      <Header view={view} onNavigate={handleNavigate} onLogout={handleLogout} />
       <main className="page-content">
         {authLoading ? (
           <p className="notice" role="status">
@@ -50,49 +52,11 @@ export default function App() {
           </p>
         ) : view === "login" && !isAuthenticated ? (
           <LoginPage
-            onSuccess={() => setView("circles")}
+            onSuccess={() => setView("mine")}
             onBrowsePublic={() => setView("circles")}
           />
         ) : (
           <>
-            <div className="welcome-row">
-              <div>
-                <p className="eyebrow">COMMUNITY SAVINGS</p>
-                <h1>Your circles</h1>
-                <p className="muted">
-                  {isAuthenticated
-                    ? `Signed in as ${user.name} (${user.email}). Create groups, record contributions, and manage circles you own.`
-                    : "Browsing public circles. Log in to create groups, manage members, or edit circles you own."}
-                </p>
-              </div>
-              {!isAuthenticated && (
-                <button
-                  type="button"
-                  className="button-secondary"
-                  onClick={() => setView("login")}
-                >
-                  Log in to make changes
-                </button>
-              )}
-            </div>
-
-            {loading && (
-              <p className="notice" role="status">
-                Loading groups, members, and contributions…
-              </p>
-            )}
-            {error && (
-              <div className="notice error-notice" role="alert">
-                <p>{error}</p>
-                <button
-                  type="button"
-                  className="button-secondary"
-                  onClick={retryLoad}
-                >
-                  Retry loading
-                </button>
-              </div>
-            )}
             {saving && (
               <p className="notice" role="status">
                 {saveMessage}
@@ -109,25 +73,71 @@ export default function App() {
               </p>
             )}
 
-            <div className="workspace-grid">
-              <aside className="sidebar">
-                <CreateGroupForm onCreated={setSelectedId} />
-                <GroupList selectedId={selectedId} onSelect={setSelectedId} />
-              </aside>
-              {selectedId ? (
-                <GroupDetails key={selectedId} groupId={selectedId} />
-              ) : (
-                <section className="card empty-state">
-                  <span className="empty-mark" aria-hidden="true">
-                    +
-                  </span>
-                  <h2>Start with a circle</h2>
-                  <p className="muted">
-                    Create a group to begin tracking members and contributions.
+            {view === "group" && selectedGroupId ? (
+              <GroupDetails
+                key={selectedGroupId}
+                groupId={selectedGroupId}
+                onBack={() => handleNavigate(returnView)}
+                onDeleted={() => handleNavigate(returnView)}
+              />
+            ) : view === "mine" ? (
+              <MyGroupsPage
+                onSelectGroup={(id) => handleOpenGroup(id, "mine")}
+                onRequireLogin={() => handleNavigate("login")}
+              />
+            ) : (
+              <>
+                <div className="welcome-row">
+                  <div>
+                    <p className="eyebrow">COMMUNITY SAVINGS</p>
+                    <h1>All circles</h1>
+                    <p className="muted">
+                      {isAuthenticated
+                        ? `Signed in as ${user.email}. Search circles, check My Groups, or open any group to view members and contributions.`
+                        : "Browsing public circles. Log in to create circles, view My Groups, or manage circles you own."}
+                    </p>
+                  </div>
+                  {!isAuthenticated && (
+                    <button
+                      type="button"
+                      className="button-secondary"
+                      onClick={() => handleNavigate("login")}
+                    >
+                      Log in to make changes
+                    </button>
+                  )}
+                </div>
+
+                {loading && (
+                  <p className="notice" role="status">
+                    Loading circles...
                   </p>
-                </section>
-              )}
-            </div>
+                )}
+                {error && (
+                  <div className="notice error-notice" role="alert">
+                    <p>{error}</p>
+                    <button
+                      type="button"
+                      className="button-secondary"
+                      onClick={retryLoad}
+                    >
+                      Retry loading
+                    </button>
+                  </div>
+                )}
+
+                <div className="workspace-grid">
+                  <aside className="sidebar">
+                    <CreateGroupForm
+                      onCreated={(id) => handleOpenGroup(id, "circles")}
+                    />
+                  </aside>
+                  <GroupList
+                    onSelect={(id) => handleOpenGroup(id, "circles")}
+                  />
+                </div>
+              </>
+            )}
           </>
         )}
       </main>

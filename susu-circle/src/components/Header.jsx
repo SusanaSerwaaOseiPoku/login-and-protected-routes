@@ -2,17 +2,8 @@ import { useAuth } from "../hooks/useAuth.js";
 import { useGroups } from "../hooks/useGroups.js";
 
 export default function Header({ view, onNavigate, onLogout }) {
-  const { groups } = useGroups();
+  const { pagination } = useGroups();
   const { user, isAuthenticated } = useAuth();
-  const totalCollected = groups.reduce(
-    (total, group) =>
-      total +
-      group.contributions.reduce(
-        (groupTotal, contribution) => groupTotal + contribution.amount,
-        0,
-      ),
-    0,
-  );
 
   return (
     <header className="site-header">
@@ -28,16 +19,28 @@ export default function Header({ view, onNavigate, onLogout }) {
         <span>Susu Circle</span>
       </button>
 
-      <div className="header-controls">
-        <div className="collected-badge" aria-label="Total contributions collected">
-          <span>Total collected</span>
-          <strong>{new Intl.NumberFormat().format(totalCollected)}</strong>
-        </div>
+      <nav className="header-nav" aria-label="Primary navigation">
+        <button
+          type="button"
+          className={`nav-link-button${view === "circles" ? " active" : ""}`}
+          onClick={() => onNavigate("circles")}
+        >
+          All Circles ({pagination.total})
+        </button>
+        <button
+          type="button"
+          className={`nav-link-button${view === "mine" ? " active" : ""}`}
+          onClick={() => onNavigate("mine")}
+        >
+          My Groups
+        </button>
+      </nav>
 
+      <div className="header-controls">
         {isAuthenticated ? (
           <div className="account-controls">
             <span className="user-pill" title={user.email}>
-              {user.name || user.email}
+              {user.email}
             </span>
             <button
               type="button"
@@ -49,23 +52,13 @@ export default function Header({ view, onNavigate, onLogout }) {
           </div>
         ) : (
           <div className="account-controls">
-            {view === "login" ? (
-              <button
-                type="button"
-                className="header-action-button"
-                onClick={() => onNavigate("circles")}
-              >
-                Public circles
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="header-action-button"
-                onClick={() => onNavigate("login")}
-              >
-                Log in
-              </button>
-            )}
+            <button
+              type="button"
+              className="header-action-button"
+              onClick={() => onNavigate("login")}
+            >
+              Log in
+            </button>
           </div>
         )}
       </div>

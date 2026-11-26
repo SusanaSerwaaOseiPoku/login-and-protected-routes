@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { getApiErrorMessage } from "../api.js";
 import { useAuth } from "../hooks/useAuth.js";
 import { useGroups } from "../hooks/useGroups.js";
@@ -8,273 +8,101 @@ function todayDateOnly() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function MemberRow({ groupId, memberId }) {
-  const { groups, togglePaid, removeMember, saving, ready } = useGroups();
-  const group = groups.find((entry) => getEntityId(entry) === groupId);
-  const member = group?.members.find(
-    (entry) => getEntityId(entry) === memberId,
-  );
-  const [error, setError] = useState("");
-  if (!group || !member) return null;
-
-  async function runAction(action) {
-    try {
-      await action();
-      setError("");
-    } catch (actionError) {
-      setError(getApiErrorMessage(actionError));
-    }
-  }
-
-  return (
-    <li className="member-row">
-      <div className="member-info">
-        <strong>{member.name}</strong>
-        <span className={`paid-badge${member.paid ? " paid" : ""}`}>
-          {member.paid ? "Paid" : "Not paid"}
-        </span>
-      </div>
-      <div className="member-actions">
-        <button
-          className="button-secondary"
-          type="button"
-          disabled={!ready || saving}
-          onClick={() => runAction(() => togglePaid(groupId, memberId))}
-        >
-          Mark {member.paid ? "unpaid" : "paid"}
-        </button>
-        <button
-          className="text-button"
-          type="button"
-          disabled={!ready || saving}
-          onClick={() => runAction(() => removeMember(groupId, memberId))}
-        >
-          Remove
-        </button>
-      </div>
-      {error && (
-        <p className="field-error" role="alert">
-          {error}
-        </p>
-      )}
-    </li>
-  );
-}
-
-function AddMemberForm({ groupId }) {
-  const { addMember, saving, ready } = useGroups();
-  const [name, setName] = useState("");
-  const [error, setError] = useState("");
-
-  async function handleSubmit(event) {
-    event.preventDefault();
-    try {
-      await addMember(groupId, name);
-      setName("");
-      setError("");
-    } catch (submitError) {
-      setError(getApiErrorMessage(submitError));
-    }
-  }
-
-  return (
-    <form className="inline-form" onSubmit={handleSubmit}>
-      <label className="sr-only" htmlFor={`member-name-${groupId}`}>
-        New member name
-      </label>
-      <input
-        id={`member-name-${groupId}`}
-        value={name}
-        onChange={(event) => {
-          setName(event.target.value);
-          setError("");
-        }}
-        placeholder="Add a member"
-        minLength={2}
-        maxLength={60}
-        required
-      />
-      <button type="submit" disabled={!ready || saving}>
-        Add member
-      </button>
-      {error && (
-        <p className="field-error" role="alert">
-          {error}
-        </p>
-      )}
-    </form>
-  );
-}
-
-function ContributionForm({ groupId }) {
-  const { groups, recordContribution, saving, ready } = useGroups();
-  const group = groups.find((entry) => getEntityId(entry) === groupId);
-  const [memberId, setMemberId] = useState("");
-  const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(todayDateOnly());
-  const [error, setError] = useState("");
-  if (!group) return null;
-
-  const eligibleMembers = group.members.filter((member) => !member.paid);
-  if (eligibleMembers.length === 0) {
-    return (
-      <p className="muted">
-        {group.members.length === 0
-          ? "Add a member before recording a contribution."
-          : "Every member has paid this round."}
-      </p>
-    );
-  }
-
-  const selectedMemberId = eligibleMembers.some(
-    (member) => getEntityId(member) === memberId,
-  )
-    ? memberId
-    : getEntityId(eligibleMembers[0]);
-
-  async function handleSubmit(event) {
-    event.preventDefault();
-    try {
-      await recordContribution(groupId, {
-        memberId: selectedMemberId,
-        amount,
-        date,
-      });
-      setAmount("");
-      setDate(todayDateOnly());
-      setError("");
-    } catch (submitError) {
-      setError(getApiErrorMessage(submitError));
-    }
-  }
-
-  return (
-    <form className="contribution-form" onSubmit={handleSubmit}>
-      <label>
-        Member
-        <select
-          value={selectedMemberId}
-          onChange={(event) => setMemberId(event.target.value)}
-        >
-          {eligibleMembers.map((member) => {
-            const id = getEntityId(member);
-            return (
-              <option key={id} value={id}>
-                {member.name}
-              </option>
-            );
-          })}
-        </select>
-      </label>
-      <label>
-        Amount
-        <input
-          type="number"
-          min="1"
-          step="1"
-          value={amount}
-          onChange={(event) => setAmount(event.target.value)}
-          required
-        />
-      </label>
-      <label>
-        Contribution date
-        <input
-          type="date"
-          value={date}
-          max={todayDateOnly()}
-          onChange={(event) => setDate(event.target.value)}
-          required
-        />
-      </label>
-      {error && (
-        <p className="field-error" role="alert">
-          {error}
-        </p>
-      )}
-      <button type="submit" disabled={!ready || saving}>
-        Record contribution
-      </button>
-    </form>
-  );
-}
-
-function GroupMembers({ groupId }) {
-  const { groups } = useGroups();
-  const group = groups.find((entry) => getEntityId(entry) === groupId);
-  if (!group) return null;
-
-  return (
-    <section className="detail-card">
-      <div className="section-heading">
-        <h3>Members</h3>
-        <span className="count-pill">{group.members.length}</span>
-      </div>
-      {group.members.length > 0 && (
-        <ul className="member-list">
-          {group.members.map((member) => {
-            const memberId = getEntityId(member);
-            return (
-              <MemberRow
-                key={memberId}
-                groupId={groupId}
-                memberId={memberId}
-              />
-            );
-          })}
-        </ul>
-      )}
-      <AddMemberForm groupId={groupId} />
-    </section>
-  );
-}
-
-function GroupActivity({ groupId }) {
-  const { groups } = useGroups();
-  const group = groups.find((entry) => getEntityId(entry) === groupId);
-  if (!group) return null;
-
-  const contributions = [...group.contributions].reverse();
-  return (
-    <section className="detail-card">
-      <h3>Recent contributions</h3>
-      {contributions.length === 0 ? (
-        <p className="muted">No contributions recorded yet.</p>
-      ) : (
-        <ul className="activity-list">
-          {contributions.slice(0, 8).map((contribution) => (
-            <li key={getEntityId(contribution)}>
-              <span>
-                {contribution.memberName || "Member"} · round{" "}
-                {contribution.round} · {contribution.date}
-              </span>
-              <strong>{contribution.amount}</strong>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-export default function GroupDetails({ groupId }) {
-  const { groups, updateGroup, deleteGroup, ready, saving } = useGroups();
+export default function GroupDetails({ groupId, onBack, onDeleted }) {
+  const {
+    loadGroupDetail,
+    updateGroup,
+    deleteGroup,
+    addMember,
+    togglePaid,
+    removeMember,
+    recordContribution,
+    saving,
+  } = useGroups();
   const { user, isAuthenticated } = useAuth();
+
+  const [detail, setDetail] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState("");
   const [editAmount, setEditAmount] = useState("");
   const [editFrequency, setEditFrequency] = useState("weekly");
-  const [actionError, setActionError] = useState("");
 
-  const group = groups.find((entry) => getEntityId(entry) === groupId);
-  if (!group) return null;
+  const [memberName, setMemberName] = useState("");
+  const [selectedMemberId, setSelectedMemberId] = useState("");
+  const [contributionAmount, setContributionAmount] = useState("");
+  const [contributionDate, setContributionDate] = useState(todayDateOnly());
 
+  const refreshDetail = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const next = await loadGroupDetail(groupId);
+      setDetail(next);
+    } catch (error) {
+      setLoadError(getApiErrorMessage(error, "Could not load group details."));
+    } finally {
+      setLoading(false);
+    }
+  }, [groupId, loadGroupDetail]);
+
+  useEffect(() => {
+    refreshDetail();
+  }, [refreshDetail]);
+
+  if (loading && !detail) {
+    return (
+      <section className="card">
+        <button type="button" className="button-secondary" onClick={onBack}>
+          ← Back to circles
+        </button>
+        <p className="notice" role="status">
+          Loading group, members, and contributions...
+        </p>
+      </section>
+    );
+  }
+
+  if (loadError && !detail) {
+    return (
+      <section className="card">
+        <button type="button" className="button-secondary" onClick={onBack}>
+          ← Back to circles
+        </button>
+        <p className="notice error-notice" role="alert">
+          {loadError}
+        </p>
+      </section>
+    );
+  }
+
+  if (!detail?.group) return null;
+
+  const { group, members, contributions, totalSaved } = detail;
+  const ownerId =
+    group.owner && typeof group.owner === "object"
+      ? getEntityId(group.owner)
+      : String(group.owner ?? "");
+  const ownerEmail =
+    group.owner && typeof group.owner === "object"
+      ? group.owner.email
+      : "Unknown owner";
   const currentUserId = getEntityId(user);
   const isOwner = Boolean(
-    isAuthenticated &&
-      currentUserId &&
-      String(group.ownerId) === currentUserId,
+    isAuthenticated && currentUserId && ownerId === currentUserId,
   );
+
+  const eligibleMembers = members.filter((member) => !member.paid);
+  const activeMemberId = eligibleMembers.some(
+    (member) => getEntityId(member) === selectedMemberId,
+  )
+    ? selectedMemberId
+    : eligibleMembers[0]
+      ? getEntityId(eligibleMembers[0])
+      : "";
 
   function openEditForm() {
     setEditName(group.name);
@@ -294,8 +122,9 @@ export default function GroupDetails({ groupId }) {
       });
       setEditing(false);
       setActionError("");
-    } catch (requestError) {
-      setActionError(getApiErrorMessage(requestError));
+      await refreshDetail();
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
     }
   }
 
@@ -303,22 +132,77 @@ export default function GroupDetails({ groupId }) {
     try {
       await deleteGroup(groupId);
       setActionError("");
-    } catch (requestError) {
-      setActionError(getApiErrorMessage(requestError));
+      onDeleted?.();
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
+    }
+  }
+
+  async function handleAddMember(event) {
+    event.preventDefault();
+    try {
+      await addMember(groupId, memberName);
+      setMemberName("");
+      setActionError("");
+      await refreshDetail();
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
+    }
+  }
+
+  async function handleTogglePaid(member) {
+    try {
+      await togglePaid(groupId, getEntityId(member), !member.paid);
+      setActionError("");
+      await refreshDetail();
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
+    }
+  }
+
+  async function handleRemoveMember(member) {
+    try {
+      await removeMember(groupId, getEntityId(member));
+      setActionError("");
+      await refreshDetail();
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
+    }
+  }
+
+  async function handleRecordContribution(event) {
+    event.preventDefault();
+    try {
+      await recordContribution(groupId, {
+        memberId: activeMemberId,
+        amount: contributionAmount,
+        date: contributionDate,
+        round: group.currentRound,
+      });
+      setContributionAmount("");
+      setContributionDate(todayDateOnly());
+      setActionError("");
+      await refreshDetail();
+    } catch (error) {
+      setActionError(getApiErrorMessage(error));
     }
   }
 
   return (
     <section className="group-detail card">
+      <div className="back-row">
+        <button type="button" className="button-secondary" onClick={onBack}>
+          ← Back to circles
+        </button>
+      </div>
+
       <div className="group-heading">
         <div>
           <div className="owner-row">
-            <p className="eyebrow">YOUR SAVINGS CIRCLE</p>
-            {isAuthenticated && (
-              <span className={`owner-badge${isOwner ? " owned" : ""}`}>
-                {isOwner ? "You own this group" : "Owned by another member"}
-              </span>
-            )}
+            <p className="eyebrow">GROUP PAGE</p>
+            <span className={`owner-badge${isOwner ? " owned" : ""}`}>
+              {isOwner ? "You own this group" : `Owner: ${ownerEmail}`}
+            </span>
           </div>
           <h2>{group.name}</h2>
           <p className="muted">
@@ -326,6 +210,7 @@ export default function GroupDetails({ groupId }) {
             {group.frequency} from {group.startDate}
           </p>
         </div>
+
         <div className="invite-code">
           <span>Current round</span>
           <strong>{group.currentRound}</strong>
@@ -333,7 +218,7 @@ export default function GroupDetails({ groupId }) {
             <button
               className="button-secondary"
               type="button"
-              disabled={!ready || saving}
+              disabled={saving}
               onClick={editing ? () => setEditing(false) : openEditForm}
             >
               {editing ? "Cancel edit" : "Edit group"}
@@ -341,7 +226,7 @@ export default function GroupDetails({ groupId }) {
             <button
               className="button-danger"
               type="button"
-              disabled={!ready || saving}
+              disabled={saving}
               onClick={handleDeleteGroup}
             >
               Delete group
@@ -383,14 +268,14 @@ export default function GroupDetails({ groupId }) {
               <option value="monthly">Monthly</option>
             </select>
           </label>
-          <button type="submit" disabled={!ready || saving}>
+          <button type="submit" disabled={saving}>
             Save changes
           </button>
         </form>
       )}
 
       {actionError && (
-        <p className="field-error" role="alert">
+        <p className="notice error-notice" role="alert">
           {actionError}
         </p>
       )}
@@ -398,32 +283,168 @@ export default function GroupDetails({ groupId }) {
       <div className="summary-grid">
         <div className="summary-card">
           <span>Members</span>
-          <strong>{group.members.length}</strong>
+          <strong>{members.length}</strong>
         </div>
         <div className="summary-card">
-          <span>Collected</span>
-          <strong>
-            {group.contributions.reduce(
-              (total, contribution) => total + contribution.amount,
-              0,
-            )}
-          </strong>
+          <span>Total saved (server)</span>
+          <strong>{new Intl.NumberFormat().format(totalSaved)}</strong>
         </div>
         <div className="summary-card">
           <span>Paid this round</span>
-          <strong>
-            {group.members.filter((member) => member.paid).length}
-          </strong>
+          <strong>{members.filter((member) => member.paid).length}</strong>
         </div>
       </div>
 
       <div className="detail-grid">
-        <GroupMembers groupId={groupId} />
+        <section className="detail-card">
+          <div className="section-heading">
+            <h3>Members</h3>
+            <span className="count-pill">{members.length}</span>
+          </div>
+          {members.length > 0 && (
+            <ul className="member-list">
+              {members.map((member) => {
+                const memberId = getEntityId(member);
+                return (
+                  <li key={memberId} className="member-row">
+                    <div className="member-info">
+                      <strong>{member.name}</strong>
+                      <span
+                        className={`paid-badge${member.paid ? " paid" : ""}`}
+                      >
+                        {member.paid ? "Paid" : "Not paid"}
+                      </span>
+                    </div>
+                    <div className="member-actions">
+                      <button
+                        className="button-secondary"
+                        type="button"
+                        disabled={saving}
+                        onClick={() => handleTogglePaid(member)}
+                      >
+                        Mark {member.paid ? "unpaid" : "paid"}
+                      </button>
+                      <button
+                        className="text-button"
+                        type="button"
+                        disabled={saving}
+                        onClick={() => handleRemoveMember(member)}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          <form className="inline-form" onSubmit={handleAddMember}>
+            <label className="sr-only" htmlFor={`member-name-${groupId}`}>
+              New member name
+            </label>
+            <input
+              id={`member-name-${groupId}`}
+              value={memberName}
+              onChange={(event) => setMemberName(event.target.value)}
+              placeholder="Add a member"
+              minLength={2}
+              maxLength={60}
+              required
+            />
+            <button type="submit" disabled={saving}>
+              Add member
+            </button>
+          </form>
+        </section>
+
         <section className="detail-card">
           <h3>Record contribution</h3>
-          <ContributionForm key={groupId} groupId={groupId} />
+          {eligibleMembers.length === 0 ? (
+            <p className="muted">
+              {members.length === 0
+                ? "Add a member before recording a contribution."
+                : "Every member has paid this round."}
+            </p>
+          ) : (
+            <form
+              className="contribution-form"
+              onSubmit={handleRecordContribution}
+            >
+              <label>
+                Member
+                <select
+                  value={activeMemberId}
+                  onChange={(event) => setSelectedMemberId(event.target.value)}
+                >
+                  {eligibleMembers.map((member) => {
+                    const id = getEntityId(member);
+                    return (
+                      <option key={id} value={id}>
+                        {member.name}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+              <label>
+                Amount
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={contributionAmount}
+                  onChange={(event) =>
+                    setContributionAmount(event.target.value)
+                  }
+                  placeholder={String(group.contributionAmount)}
+                  required
+                />
+              </label>
+              <label>
+                Contribution date
+                <input
+                  type="date"
+                  value={contributionDate}
+                  max={todayDateOnly()}
+                  onChange={(event) => setContributionDate(event.target.value)}
+                  required
+                />
+              </label>
+              <button type="submit" disabled={saving}>
+                Record contribution
+              </button>
+            </form>
+          )}
         </section>
-        <GroupActivity groupId={groupId} />
+
+        <section className="detail-card">
+          <div className="section-heading">
+            <h3>Contributions</h3>
+            <span className="count-pill">
+              Total saved: {new Intl.NumberFormat().format(totalSaved)}
+            </span>
+          </div>
+          {contributions.length === 0 ? (
+            <p className="muted">No contributions recorded yet.</p>
+          ) : (
+            <ul className="activity-list">
+              {contributions.map((contribution) => {
+                const payerName =
+                  contribution.member?.name || "Former member";
+                return (
+                  <li key={getEntityId(contribution)}>
+                    <span>
+                      <strong>{payerName}</strong> · round {contribution.round}{" "}
+                      · {contribution.date}
+                    </span>
+                    <strong>{contribution.amount}</strong>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
       </div>
     </section>
   );
