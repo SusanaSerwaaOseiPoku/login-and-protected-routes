@@ -6,20 +6,15 @@ function todayDateOnly() {
 
 const contributionSchema = new mongoose.Schema(
   {
-    groupId: {
+    group: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Group",
-      required: [true, "Group ID is required."],
+      required: [true, "Group reference is required."],
     },
-    memberId: {
+    member: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Member",
-      required: [true, "Member ID is required."],
-    },
-    memberName: {
-      type: String,
-      required: [true, "Member name is required."],
-      trim: true,
+      required: [true, "Member reference is required."],
     },
     amount: {
       type: Number,

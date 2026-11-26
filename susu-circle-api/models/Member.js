@@ -2,10 +2,15 @@ import mongoose from "mongoose";
 
 const memberSchema = new mongoose.Schema(
   {
-    groupId: {
+    group: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Group",
-      required: [true, "Group ID is required."],
+      required: [true, "Group reference is required."],
+    },
+    user: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
     },
     name: {
       type: String,

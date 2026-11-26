@@ -30,7 +30,7 @@ const groupSchema = new mongoose.Schema(
       default: 1,
       min: [1, "Current round must be at least 1."],
     },
-    ownerId: {
+    owner: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: [true, "Group owner is required."],
@@ -39,8 +39,18 @@ const groupSchema = new mongoose.Schema(
   {
     timestamps: true,
     versionKey: false,
+    id: false,
+    toJSON: { virtuals: true },
+    toObject: { virtuals: true },
   },
 );
+
+groupSchema.virtual("memberCount", {
+  ref: "Member",
+  localField: "_id",
+  foreignField: "group",
+  count: true,
+});
 
 const Group = mongoose.models.Group || mongoose.model("Group", groupSchema);
 
